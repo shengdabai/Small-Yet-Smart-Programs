@@ -191,107 +191,70 @@
 
 # Small-yet-smart-programs
 
-Daily scout for small, profitable, replicable software opportunities — scores them on a 7-dim anti-hype rubric, ships a bilingual briefing.
+A bilingual digest of small software opportunities. It collects public signals,
+filters them and applies a [seven-dimension rubric](METHODOLOGY.md) to help
+independent builders choose what to investigate next. A score is a research
+lead, not proof of profit, demand or a business you can replicate.
 
-## Business Context
+## Read the briefings · 阅读简报
 
-- **Category:** opportunity research workflow
-- **Audience:** indie builders and creators looking for small, testable software opportunities without hype.
-- **Repository status:** Public repository. Keep examples, docs, and issues free of credentials, private data, and machine-specific paths.
-- **Topics:** ai, bilingual, bun, indie-hacking, indiehackers, opportunity-scanner, side-project, sqlite, typescript, web-scraping
+Pick a date from the index above or browse the [archive](daily/). Open a dated
+Markdown file on GitHub to read the briefing without installing anything. Each
+briefing also has a matching HTML file. The index above is generated from the
+archive by [the README index script](scripts/gen-readme-index.ts).
 
-## What This Project Is For
+在上方选择日期，或进入[简报存档](daily/)查看 Markdown 和 HTML。评分用来筛选下一个值得研究的问题，不代表需求或盈利已经得到验证。
 
-- Daily scout for small, profitable, replicable software opportunities — scores them on a 7-dim anti-hype rubric, ships a bilingual briefing.
-- Turn scattered market signals into a repeatable opportunity-scanning process.
-- Score ideas against explicit criteria before investing build time.
+## Local preview and checks
 
-## Where It Fits
+Use Bun from the repository root. To preview the committed archive as a local
+static site, run:
 
-This repository supports the front of the product pipeline: discovering, scoring, and packaging small software opportunities before committing build time.
+```bash
+bun run scripts/build-site.ts
+```
 
-## Technical Overview
+Open `site/index.html` locally or inspect `site/latest.html` for the most recent
+briefing. The builder copies existing HTML from `daily/` into the ignored
+`site/` directory. It does not fetch candidate sources, score them, or publish
+the site. Links in a briefing may lead off-site when clicked.
 
-- **Primary language:** HTML
-- **Detected stack:** HTML, Node.js, TypeScript
-- **Default branch:** `main`
-- **Visibility:** `PUBLIC`
-- **License:** Other
-
-## Repository Map
-
-- `docs`
-- `scripts`
-- `.claude`
-- `LICENSE`
-- `METHODOLOGY.md`
-- `README.md`
-- `SECURITY.md`
-- `bun.lock`
-- `config`
-- `daily-scan.sh`
-- `daily`
-- `deploy`
-
-## Quick Start
-
-Use the commands that match the current project state:
+For development and fixture checks:
 
 ```bash
 bun install --frozen-lockfile
-bun run init
-```
-
-| Command | Purpose |
-|---|---|
-| `bun install --frozen-lockfile` | Install the versions recorded in `bun.lock`. |
-| `bun run init` | bun run scripts/db.ts --init |
-
-## Local Verification
-
-Run these checks from the repository root after installing dependencies:
-
-```bash
-bun x --no-install tsc --noEmit
+bun run typecheck
 bun test tests/data-pipeline.test.ts tests/report-rendering.test.ts
-bun test tests/daily-scan-lock.test.ts
 bash -n daily-scan.sh scripts/test-daily-scan-reliability.sh
 ```
 
-The data and report tests use synthetic SQLite databases in temporary directories.
-They mock source requests and suppress the report's browser-opening command; they
-do not scan real sources or send notifications. Report tests cover HTTP(S)-only
-links, HTML escaping, non-object JSON payloads, and ISO week-year boundaries.
-Process-lock tests need permission to query process start times with `/bin/ps`;
-a restrictive sandbox can prevent those checks from passing.
+Installing dependencies may contact a package registry. The two test files use
+temporary SQLite databases and mock source requests or suppress browser opening.
+They exercise ingestion, filtering and report output without running the live
+pipeline. The full suite is `bun test tests/`. Process-lock tests may need normal
+`/bin/ps` access, and publication-retry tests write to disposable local Git
+repositories. Neither is needed to read or preview the archive.
 
-`bun test tests/daily-scan-git.test.ts` separately tests publication retries in
-temporary local Git repositories. It performs Git writes there; skip this file
-when Git writes are prohibited. The full suite is `bun test tests/` when those
-operations are allowed. There is no configured lint or build command.
+## Project map
 
-## Operating Notes
+| Entry | What it does |
+| --- | --- |
+| [Methodology](METHODOLOGY.md) and [prompts](prompts/) | Explain the filter, score, decision tiers and review criteria. |
+| [Pipeline](scripts/pipeline.ts), [sources](scripts/sources/) and [SQLite store](scripts/db.ts) | Collect public signals and store candidates and scores. `bun run init` creates the local, ignored `data/miner.db`. |
+| [Digest](scripts/daily-digest.ts) and [report commands](package.json) | Produce bilingual Markdown and HTML briefings and longer reports. |
+| [Profile example](config/profile.example.json) | Documents the shape of owner-specific scoring context. Keep private data in the ignored local profile. |
+| [Automation guide](docs/AUTOMATION.md) and [runner](daily-scan.sh) | Maintainer-only collection, scoring, publication and notifications. Not required for preview or fixture tests. |
+| [Security policy](SECURITY.md) | How to report a security issue. |
 
-- Keep real credentials out of the repository. Use local environment files, GitHub repository secrets, or the deployment platform secret manager.
-- If a `.env.example` file exists, treat it as documentation only; never commit filled-in `.env` files.
-- Before publishing screenshots, demos, or client examples, remove private names, internal paths, account IDs, and API endpoints.
-- The `Repository Hygiene` workflow is a lightweight guardrail, not a replacement for product-specific tests.
+`bun run scan:daily` and `bun run scan:monthly` contact external sources and can
+write to the local database. `daily-scan.sh` is a live maintainer workflow that can
+invoke a model, push to `main`, publish the site and send Feishu notifications.
+Do not use it as a setup or smoke-test command. Keep credentials, private profile
+content and local database contents out of commits and public examples.
 
-## Delivery Checklist
+## License
 
-- [ ] README describes the user, business outcome, and operating boundary.
-- [ ] Setup or preview commands are current and do not rely on private machine state.
-- [ ] No real secrets, private user data, or machine-local state are tracked.
-- [ ] Screenshots, demos, or sample outputs are safe to share publicly when the repository is public.
-- [x] Product-specific tests or smoke checks are documented before production use.
+The repository is publicly viewable. [LICENSE](LICENSE) reserves all rights and
+grants no third-party license for the code or generated reports.
 
-## Roadmap
-
-- Tighten the fastest path from clone to useful demo.
-- Add project-specific screenshots, sample outputs, or a short walkthrough where useful.
-- Promote repeated manual steps into scripts, tests, or documented workflows.
-- Keep security, privacy, and licensing boundaries explicit as the project evolves.
-
-## Maintainer Notes
-
-Maintained by [Tony Sheng](https://github.com/shengdabai). This README is written as a business-facing handoff: it should help a future collaborator, client, or reviewer understand why the repository exists, how to inspect it, and what must be true before it is reused or shipped.
+Maintained by [Tony Sheng](https://github.com/shengdabai).
