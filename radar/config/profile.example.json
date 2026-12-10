@@ -1,0 +1,38 @@
+{
+  "_comment": "开发者画像示例。复制为 profile.local.json(已 gitignore)按自己情况修改。",
+  "builder": "独立开发者 / 一人企业 / 中文培训师转型 AI 工具方向",
+  "tech_stack": [
+    "TypeScript",
+    "Next.js",
+    "Python",
+    "Claude/Codex 自动化",
+    "Cloudflare/Vercel 部署"
+  ],
+  "strengths": [
+    "AI 编排与自动化",
+    "内容/教育产品",
+    "中英双语",
+    "本地工作流工具",
+    "轻量 SaaS / CLI 工具"
+  ],
+  "interests": [
+    "AI agent 工具",
+    "效率/自动化工具",
+    "教育与内容创作工具",
+    "面向独立开发者的利基 SaaS",
+    "本地优先(local-first)应用"
+  ],
+  "constraints": [
+    "单人可维护",
+    "低运维成本",
+    "能在数小时~数天内做出 MVP",
+    "避免重资本/重团队/重合规赛道"
+  ],
+  "scoring_dimensions": {
+    "demand_intensity": "用户抱怨/需求的强烈与频繁程度(engagement 基数 + 情绪强度)",
+    "build_feasibility": "这位开发者 单人用现有栈做出 MVP 的可行性",
+    "niche_fit": "是否落在 这位开发者 的利基(AI/教育/效率/独立开发者工具)",
+    "monetization": "变现路径是否清晰(付费意愿/订阅/一次性)",
+    "competition_gap": "现有产品(含 GitHub 已有项目)是否留有明显空白"
+  }
+}

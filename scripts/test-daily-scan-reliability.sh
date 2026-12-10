@@ -47,7 +47,7 @@ bash -c '
 ' _ "$REPO_ROOT"
 
 awk '
-  /send_hermes "\$MSG"/ { send_line = NR }
+  /send_hermes "MEDIA:\$PNG"/ { send_line = NR }
   /touch "\$DONE"/ { done_line = NR }
   END {
     if (!(send_line > 0 && done_line > send_line)) exit 1
@@ -55,8 +55,13 @@ awk '
 ' "$REPO_ROOT/daily-scan.sh"
 
 grep -q 'timeout 30 env CODEX_NOTIFY_DISABLE=0' "$REPO_ROOT/daily-scan.sh"
-grep -q 'send_webhook || fail' "$REPO_ROOT/daily-scan.sh"
-grep -q 'DEGRADED_REASON' "$REPO_ROOT/scripts/notify-feishu.ts"
+# 早报:脱敏闸门必须在推送之前;不再 rsync 上海云
+awk '
+  /bun run scripts\/redact-check.ts/ { redact_line = NR }
+  /^publish_briefing$/ { publish_line = NR }
+  END { if (!(redact_line > 0 && publish_line > redact_line)) exit 1 }
+' "$REPO_ROOT/daily-scan.sh"
+! grep -q 'rsync' "$REPO_ROOT/daily-scan.sh"
 
 # 进程锁(内核守卫/陈旧锁年龄/EPERM/所有权)与 notify.ts 注入边界的回归测试
 BUN_BIN="${BUN_BIN:-$(command -v bun 2>/dev/null || echo "$HOME/.bun/bin/bun")}"

@@ -35,3 +35,9 @@ id_dsa
 .omc/
 .codex/
 .claude/local/
+
+# merged morning brief (radar stage)
+radar/config/profile.local.json
+radar/data/
+radar/logs/
+morning/work/

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 #
-# 每日 12:30 编排:采集 → Codex 评分 → 双语日报 → 建站 → git 留档 → 同步上海云 → 飞书
-# 幂等(当天成功后跳过)+ 进程锁 + 单源/单步失败不阻断整体。
+# 每日早报编排(08:00 起,补跑时段见 launchd):
+#   抱怨雷达(last30days Reddit/HN + V2EX + GitHub → Codex 聚类打分)
+#   → 机会简报(HN Show / Product Hunt / Toolify / Trends → Codex 7 维评分)
+#   → 合并成 daily/<DATE>.md(完整版)→ 脱敏闸门 → 推公开 GitHub 仓
+#   → 合并图 PNG → 飞书私聊发图。
+# 幂等(当天成功后跳过)+ 进程锁 + 单源/单步失败降级不阻断(雷达仅在最后补跑时段才降级)。
 #
 # 手动跑:  bash daily-scan.sh
 # 强制重跑:rm "${LOGDIR:-$REPO/.logs}/.smart-programs-done-$(date +%F)" && bash daily-scan.sh
@@ -11,10 +15,9 @@ export PATH="$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin"
 
 # ---- 可配置 ----
 REPO="${SMART_PROGRAMS_DIR:-$HOME/.local/share/smart-programs}"
-SITE_URL="${SITE_URL:-http://YOUR_SERVER:8082}"
-SHANGHAI_DEST="${SHANGHAI_DEST:-shanghai:/var/www/smart-programs}"   # SSH alias:port 见 ~/.ssh/config
-FEISHU_WEBHOOK="${FEISHU_WEBHOOK:-}"                                  # 飞书自定义机器人 webhook(优先;链接可点)
-FEISHU_TARGET="${FEISHU_TARGET:-}"                                    # 飞书 DM(hermes fallback,纯文本;形如 feishu:oc_xxx)
+FEISHU_TARGET="${FEISHU_TARGET:-}"                                    # 飞书私聊(hermes 发图;形如 feishu:oc_xxx)
+RADAR_FINAL_HOUR="${RADAR_FINAL_HOUR:-10}"                            # 此小时及以后的补跑:雷达失败也照常出早报(降级)
+RADAR_PYTHON="${RADAR_PYTHON:-python3}"
 CODEX_BIN="${CODEX_BIN:-}"                                            # launchd 建议显式传入 command -v codex 的结果
 GIT_BIN="${SMART_PROGRAMS_GIT_BIN:-}"                                # 避免 launchd 的 /usr/bin/git 被 Xcode 许可门禁拦截
 SMART_PROGRAMS_PROXY_URL="${SMART_PROGRAMS_PROXY_URL:-}"              # 可选：本机 HTTP 代理，稳定 Bun TLS 路由
@@ -53,7 +56,8 @@ fi
 if [ -n "$SMART_PROGRAMS_PROXY_URL" ]; then
   export HTTP_PROXY="$SMART_PROGRAMS_PROXY_URL" HTTPS_PROXY="$SMART_PROGRAMS_PROXY_URL" ALL_PROXY="$SMART_PROGRAMS_PROXY_URL"
   export http_proxy="$SMART_PROGRAMS_PROXY_URL" https_proxy="$SMART_PROGRAMS_PROXY_URL" all_proxy="$SMART_PROGRAMS_PROXY_URL"
-  export NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}" no_proxy="${no_proxy:-${NO_PROXY:-localhost,127.0.0.1,::1}}"
+  export NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}"
+  export no_proxy="${no_proxy:-$NO_PROXY}"
 fi
 
 process_age_seconds() {
@@ -298,22 +302,11 @@ send_hermes() {
   return 1
 }
 
-send_webhook() {
-  local attempt
-  for attempt in 1 2 3; do
-    timeout 60 env FEISHU_WEBHOOK="$FEISHU_WEBHOOK" SITE_URL="$SITE_URL" \
-      DEGRADED_REASON="$DEGRADED_REASON" bun run scripts/notify-feishu.ts --webhook >>"$LOG" 2>&1 && return 0
-    log "Feishu webhook 第 ${attempt} 次发送失败"
-    sleep $((attempt * 2))
-  done
-  return 1
-}
-
 send_bridge_failure() {
   local summary="$1" stable_id="smart-programs-${DATE}" result status
   [ -f "$TASK_BRIDGE" ] && command -v jq >/dev/null 2>&1 || return 1
   jq -nc --arg session_id "$stable_id" --arg turn_id "$stable_id" --arg cwd "$REPO" \
-    --arg prompt "机会日报每日自动任务 · ${DATE}" \
+    --arg prompt "早报每日自动任务 · ${DATE}" \
     '{session_id:$session_id,turn_id:$turn_id,cwd:$cwd,prompt:$prompt}' |
     timeout 30 env CODEX_NOTIFY_DISABLE=0 AI_TASK_NOTIFY_DISABLE=0 \
       /usr/bin/python3 "$TASK_BRIDGE" --source codex --event UserPromptSubmit --emit-result >/dev/null 2>&1 || true
@@ -329,7 +322,7 @@ send_bridge_failure() {
 notify_failure_once() {
   local reason="$1" message
   [ -f "$FAILURE_MARK" ] && return 0
-  message="❌ 机会日报 ${DATE} 未完成
+  message="❌ 早报(抱怨雷达+机会简报) ${DATE} 未完成
 阶段：${PHASE}
 原因：${reason}
 后续：下一定时窗口会自动重试；未建立完成标记。"
@@ -351,8 +344,7 @@ fail() {
 
 on_exit() {
   local rc=$?
-  [ -n "${SCAN_OUT:-}" ] && rm -f "$SCAN_OUT"
-  release_lock
+    release_lock
   if [ "$rc" -ne 0 ] && [ ! -f "$DONE" ]; then
     notify_failure_once "任务异常退出（rc=${rc}）" || true
   fi
@@ -402,7 +394,7 @@ publish_briefing() {
   require_runtime_branch || fail "运行目录必须使用 main 并跟踪 origin/main；请保留改动后恢复运行分支"
   "$GIT_BIN" add daily/ README.md >>"$LOG" 2>&1 || fail "git add 失败"
   if ! "$GIT_BIN" diff --cached --quiet; then
-    "$GIT_BIN" commit -m "daily briefing $DATE" >>"$LOG" 2>&1 || fail "git commit 失败"
+    "$GIT_BIN" commit -m "morning briefing $DATE" >>"$LOG" 2>&1 || fail "git commit 失败"
   else
     log "no daily/ changes to commit"
   fi
@@ -415,30 +407,6 @@ publish_briefing() {
 public_signal_preflight() {
   [ -n "$SMART_PROGRAMS_PROXY_URL" ] || return 0
   timeout 20 curl -x "$SMART_PROGRAMS_PROXY_URL" -fsSI "$PREFLIGHT_URL" >/dev/null 2>>"$LOG"
-}
-
-# 读本次采集输出(stdin),只按 reddit.ts / toolify.ts 固定的日志行统计真实的单源失败,例如
-# 「Reddit 9/9 个板块 403；Toolify 不可达」;没有失败时输出为空。
-# 行首锚定,避免日志里别处(如 Codex 输出)出现同样的字样被误计。
-# 板块失败且 rdt 也失败时,最可能是 rdt 保存的登录过期(公开接口本来就 403),所以直接写出下一步。
-summarize_source_failures() {
-  awk '
-    /^\[reddit\] \/r\/[^ ]+ fetched=/ { total++ }
-    /^\[reddit\] \/r\/[^ ]+ rdt failed/ { rdt_failed = 1 }
-    /^\[reddit\] \/r\/[^ ]+ skip:/ {
-      total++; failed++
-      code = $NF
-      if (code !~ /^[0-9][0-9][0-9]$/) code = "失败"
-      if (!(code in seen)) { seen[code] = 1; codes = codes (codes == "" ? "" : "/") code }
-    }
-    /^\[toolify\] unreachable/ { toolify = 1 }
-    END {
-      out = ""
-      if (failed > 0) out = "Reddit " failed "/" total " 个板块 " codes (rdt_failed ? "（rdt 也失败，先运行 rdt status）" : "")
-      if (toolify) out = out (out == "" ? "" : "；") "Toolify 不可达"
-      printf "%s", out
-    }
-  '
 }
 
 # Allows the reliability helpers to be sourced by smoke tests without running
@@ -478,11 +446,6 @@ if [ "${1:-}" = "--score-only" ]; then
   exit $?
 fi
 
-# 检查 SITE_URL 是否仍为占位符
-if [[ "$SITE_URL" == *"YOUR_SERVER"* ]]; then
-  fail "SITE_URL 仍为占位符 ($SITE_URL)"
-fi
-
 [ -f "$DONE" ] && { log "already done $DATE — skip"; exit 0; }
 
 # 进程锁(见上方 acquire_lock):持锁进程存活 / 锁太新 / 正被别人获取 → 跳过本次。
@@ -512,87 +475,94 @@ PHASE="dependencies"
 
 [ -n "$GIT_BIN" ] && [ -x "$GIT_BIN" ] && "$GIT_BIN" --version >>"$LOG" 2>&1 || fail "可用的 Git 不存在（当前：${GIT_BIN:-未找到}）"
 [ -d node_modules ] || timeout "$STEP_TIMEOUT_SECONDS" bun install >>"$LOG" 2>&1 || fail "bun install 失败或超时"
+[ -n "$FEISHU_TARGET" ] && [ -x "$HERMES" ] || fail "未配置飞书私聊目标或 hermes 不可用"
 
 PHASE="repository-sync"
 require_runtime_branch || fail "运行目录必须使用 main 并跟踪 origin/main；请保留改动后恢复运行分支"
 sync_runtime_repository || fail "仓库同步失败：网络读取最多重试 3 次；具体错误见日志"
 
-# 1) 采集增量公开信号
+WORK="$REPO/morning/work/$DATE"; mkdir -p "$WORK"
+SCAN_OUT="$WORK/scan.log"; : >"$SCAN_OUT"
+
+# 1) 抱怨雷达:先导出近 30 天产品清单,供雷达做「痛点↔现成产品」对照
+PHASE="radar"
+timeout "$STEP_TIMEOUT_SECONDS" bun run scripts/morning-merge.ts --export-products "$WORK/products.json" >>"$LOG" 2>&1 \
+  || log "产品清单导出失败，雷达不做产品对照"
+RADAR_DIGEST=""; RADAR_OK=0
+RADAR_OUT="$(RADAR_PRODUCT_CONTEXT="$WORK/products.json" RADAR_PYTHON="$RADAR_PYTHON" CODEX_BIN="$CODEX_BIN" \
+  timeout 1200 bash radar/run-stage.sh 2>>"$LOG")"
+RADAR_RC=$?
+RADAR_DIGEST="$(printf '%s\n' "$RADAR_OUT" | tail -n 1)"
+if [ "$RADAR_RC" -eq 0 ] && [ -s "$RADAR_DIGEST" ]; then
+  RADAR_OK=1
+  log "radar ok: $RADAR_DIGEST"
+else
+  RADAR_DIGEST=""
+  log "radar failed (rc=$RADAR_RC)"
+  # rc=3 = 24h 候选不足,是数据结果而非故障,重试无益,直接降级
+  if [ "$RADAR_RC" -ne 3 ] && [ "$(date +%H)" -lt "$RADAR_FINAL_HOUR" ] 2>/dev/null; then
+    fail "抱怨雷达失败（rc=${RADAR_RC}），等下一补跑时段重试"
+  fi
+  log "最后补跑时段：雷达失败也照常出早报（降级）"
+fi
+
+# 2) 机会简报:采集增量公开信号(输出留在 WORK/scan.log 供来源健康统计)
 PHASE="source-scan"
 public_signal_preflight || {
   DEGRADED_REASON="公开信号代理预检未通过"
   log "${DEGRADED_REASON}，继续采集并保留单源错误"
 }
-# 本次采集输出先写独立文件,再并入总日志。单源失败只从这份输出统计,总日志轮转、截断或历史内容都不影响。
-SCAN_OUT="$(mktemp "$LOGDIR/.scan-daily.XXXXXX" 2>/dev/null)" || SCAN_OUT=""
 SCAN_RC=0
-timeout "$SCAN_TIMEOUT_SECONDS" bun run scan:daily >>"${SCAN_OUT:-$LOG}" 2>&1 || SCAN_RC=$?
-# 单源失败(Reddit 403、Toolify 不可达)不会让 scan:daily 退出非 0,只能从本次输出里读出来
-SOURCE_FAILURES=""
-if [ -n "$SCAN_OUT" ]; then
-  cat "$SCAN_OUT" >> "$LOG" 2>/dev/null || true
-  SOURCE_FAILURES="$(summarize_source_failures < "$SCAN_OUT")"
-  rm -f "$SCAN_OUT"
-  SCAN_OUT=""
-else
-  log "无法创建本次采集的独立输出文件，本期不统计单源失败"
-fi
+timeout "$SCAN_TIMEOUT_SECONDS" bun run scan:daily >>"$SCAN_OUT" 2>&1 || SCAN_RC=$?
+cat "$SCAN_OUT" >>"$LOG" 2>/dev/null || true
 if [ "$SCAN_RC" -ne 0 ]; then
-  # 追加而不是覆盖:预检失败与采集失败同时发生时两条都要保留
   DEGRADED_REASON="${DEGRADED_REASON:+${DEGRADED_REASON}；}公开信号采集部分失败或超时"
   log "公开信号采集部分失败或超时（rc=${SCAN_RC}），使用已采集数据继续"
 fi
-if [ -n "$SOURCE_FAILURES" ]; then
-  DEGRADED_REASON="${DEGRADED_REASON:+${DEGRADED_REASON}；}${SOURCE_FAILURES}"
-  log "单源采集失败：${SOURCE_FAILURES}"
-fi
 
-# 2) LLM 评分:用 Codex 跑评分专用 skill(不重复采集、不出 HTML)
+# 3) LLM 评分:用 Codex 跑评分专用 skill(不重复采集)
 PHASE="llm-scoring"
 run_scoring || {
   DEGRADED_REASON="${DEGRADED_REASON:+${DEGRADED_REASON}；}Codex 评分失败或超时，本期使用已有评分"
   log "codex scoring step failed (continuing with existing scores)"
 }
 
-# 3) 生成中英双语日报
-PHASE="digest-build"
-timeout "$STEP_TIMEOUT_SECONDS" bun run scripts/daily-digest.ts >>"$LOG" 2>&1 || fail "daily-digest 生成失败或超时"
-[ -s "daily/${DATE}.md" ] && [ -s "daily/${DATE}.html" ] || fail "当日中英日报文件缺失或为空"
-
-# 4) 组装静态站
-PHASE="site-build"
-timeout "$STEP_TIMEOUT_SECONDS" bun run scripts/build-site.ts >>"$LOG" 2>&1 || fail "build-site 失败或超时"
-
-# 4.5) 重建 README 首页的每日简报索引(逐日链接列表)
+# 4) 来源健康 → 合并 Markdown + 卡片 JSON
+PHASE="merge"
+RADAR_RAW="radar/data/raw/$(TZ=Asia/Shanghai date +%F).json"
+HEALTH_BAD="$("$RADAR_PYTHON" scripts/source-health.py "$SCAN_OUT" "$RADAR_RAW" "$RADAR_OK" "$WORK/health.json" 2>>"$LOG")" \
+  || fail "来源健康汇总失败"
+[ -n "$HEALTH_BAD" ] && DEGRADED_REASON="${DEGRADED_REASON:+${DEGRADED_REASON}；}${HEALTH_BAD}"
+[ -n "$DEGRADED_REASON" ] && log "降级：${DEGRADED_REASON}"
+timeout "$STEP_TIMEOUT_SECONDS" bun run scripts/morning-merge.ts --date "$DATE" --radar "$RADAR_DIGEST" \
+  --health "$WORK/health.json" --out-md "daily/${DATE}.md" --out-json "$WORK/card.json" >>"$LOG" 2>&1 \
+  || fail "早报合并失败或超时"
+[ -s "daily/${DATE}.md" ] && [ -s "$WORK/card.json" ] || fail "当日早报文件缺失或为空"
 timeout "$STEP_TIMEOUT_SECONDS" bun run scripts/gen-readme-index.ts >>"$LOG" 2>&1 || fail "README 索引生成失败或超时"
 
-# 5) git 留档(add daily/ + README 索引,运行时数据已被 .gitignore 挡住)
+# 5) 公开仓脱敏闸门(命中只记文件名+规则名)
+PHASE="redact"
+timeout 60 bun run scripts/redact-check.ts "daily/${DATE}.md" README.md >>"$LOG" 2>&1 \
+  || fail "脱敏闸门命中，未推送公开仓；详见日志 [redact] 行"
+
+# 6) 推 GitHub(完整版)
 PHASE="git-publish"
 publish_briefing
 
-# 6) 同步到上海云(国内可访问)
-if [ -d site ]; then
-  PHASE="site-deploy"
-  timeout "$STEP_TIMEOUT_SECONDS" rsync -az --delete --exclude=podcast/ site/ "$SHANGHAI_DEST/" >>"$LOG" 2>&1 || fail "rsync 上海云失败或超时"
-fi
-
-# 7) 飞书推送:优先 webhook(post 富文本,链接可点),否则 hermes(纯文本)
+# 7) 合并图 → 飞书私聊
 PHASE="feishu-delivery"
-if [ -n "$FEISHU_WEBHOOK" ]; then
-  send_webhook || fail "Feishu webhook 三次发送均失败"
-  log "feishu pushed (webhook, clickable, receipt confirmed)"
-elif [ -n "$FEISHU_TARGET" ] && [ -x "$HERMES" ]; then
-  MSG="$(SITE_URL="$SITE_URL" bun run scripts/notify-feishu.ts 2>>"$LOG")"
-  [ -n "$MSG" ] || fail "Feishu 消息生成为空"
-  [ -z "$DEGRADED_REASON" ] || MSG="${MSG}
-
-⚠️ 降级说明：${DEGRADED_REASON}"
-  send_hermes "$MSG" || fail "Feishu Hermes 三次发送均失败"
-  log "feishu pushed (hermes text, receipt confirmed)"
-else
-  fail "未配置可用的 Feishu 发送通道"
-fi
+PNG="$WORK/morning-${DATE}.png"
+timeout "$STEP_TIMEOUT_SECONDS" "$RADAR_PYTHON" scripts/render-morning.py "$WORK/card.json" "$PNG" >>"$LOG" 2>&1 \
+  || fail "早报合并图渲染失败"
+[ -s "$PNG" ] || fail "早报合并图为空"
+send_hermes "MEDIA:$PNG" || fail "飞书私聊发图三次均失败"
+log "feishu pushed (image, receipt confirmed)"
 
 touch "$DONE"
 rm -f "$FAILURE_MARK"
+# 完整版已在 GitHub(并由 archive_briefings 归档 2T)。本机工作目录留 7 天供排障;
+# 雷达 digest 留 30 天,因为 analyze.py 按最近 14 天 Top 做新颖度去重。
+PHASE="local-prune"
+find "$REPO/morning/work" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -r {} + 2>>"$LOG" || true
+find "$REPO/radar/data" "$REPO/radar/logs" -type f -mtime +30 -delete 2>>"$LOG" || true
 log "=== done $DATE ==="
