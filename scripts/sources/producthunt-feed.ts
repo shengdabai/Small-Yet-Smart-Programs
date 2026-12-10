@@ -35,7 +35,14 @@ export function parseFeed(xml: string): FeedEntry[] {
 }
 
 export async function fetchProductHuntFeed(): Promise<number> {
-  const res = await fetchWithTimeout(FEED);
+  // Bun 偶发 ECONNRESET(curl 同时可达),重试一次再算失败
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(FEED);
+  } catch {
+    await new Promise((r) => setTimeout(r, 3000));
+    res = await fetchWithTimeout(FEED);
+  }
   if (!res.ok) throw new Error(`Product Hunt feed ${res.status}`);
   const entries = parseFeed(await res.text());
   let newCount = 0;
