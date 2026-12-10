@@ -16,6 +16,7 @@ import { init, db } from "./db.ts";
 import { fetchHackerNews } from "./sources/hackernews.ts";
 import { fetchReddit } from "./sources/reddit.ts";
 import { fetchProductHunt } from "./sources/producthunt.ts";
+import { fetchProductHuntFeed } from "./sources/producthunt-feed.ts";
 import { fetchIndieHackers } from "./sources/indiehackers.ts";
 import { fetchToolify } from "./sources/toolify.ts";
 import { fetchGoogleTrends } from "./sources/google-trends.ts";
@@ -26,13 +27,14 @@ import { enrichBuiltWith } from "./enrich/builtwith.ts";
 type Mode = "daily" | "monthly" | "single";
 
 async function runDaily() {
-  console.log("=== DAILY SCAN ===  (HN + Reddit + Toolify + GoogleTrends)");
+  // Reddit 不在这里直抓:11-01 起 9/9 板块 403。Reddit 声音由早报的抱怨雷达(last30days 通道)统一采集。
+  console.log("=== DAILY SCAN ===  (HN + ProductHunt feed + Toolify + GoogleTrends)");
   const t0 = Date.now();
   init();
 
   const results = await Promise.allSettled([
     fetchHackerNews(),
-    fetchReddit(),
+    fetchProductHuntFeed(),
     fetchToolify(),
     fetchGoogleTrends(),
   ]);
@@ -81,6 +83,7 @@ async function runSingle(source: string) {
     case "hackernews": return fetchHackerNews();
     case "reddit": return fetchReddit();
     case "producthunt": return fetchProductHunt();
+    case "producthunt-feed": return fetchProductHuntFeed();
     case "indiehackers": return fetchIndieHackers();
     case "toolify": return fetchToolify();
     case "google-trends": return fetchGoogleTrends();

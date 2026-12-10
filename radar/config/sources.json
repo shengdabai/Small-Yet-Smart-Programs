@@ -1,0 +1,60 @@
+{
+  "_comment": "每日只看过去 24 小时，同时覆盖国内与海外公开平台，输出至少 5 个可产品化机会。",
+  "last30days_topics": [
+    {
+      "topic": "apps and tools people wish existed",
+      "search": "reddit,hackernews",
+      "subreddits": "SomebodyMakeThis,AppIdeas,Lightbulb"
+    },
+    {
+      "topic": "what features users are frustrated about in existing software",
+      "search": "reddit,hackernews",
+      "subreddits": "software,productivity,webdev,selfhosted"
+    },
+    {
+      "topic": "SaaS and indie product pain points and complaints",
+      "search": "reddit,hackernews",
+      "subreddits": "SaaS,Entrepreneur,smallbusiness,indiehackers"
+    },
+    {
+      "topic": "AI tools missing features and user complaints",
+      "search": "reddit,hackernews",
+      "subreddits": "ArtificialIntelligence,LocalLLaMA,ChatGPT,OpenAI"
+    },
+    {
+      "topic": "mobile app complaints and missing features users want",
+      "search": "reddit",
+      "subreddits": "androidapps,iosapps,apple,android"
+    }
+  ],
+  "github_searches": [
+    "is:issue is:open label:enhancement sort:reactions-+1-desc",
+    "is:issue is:open \"feature request\" sort:reactions-+1-desc"
+  ],
+  "v2ex": {
+    "enabled": true,
+    "endpoints": [
+      "https://www.v2ex.com/api/topics/latest.json",
+      "https://www.v2ex.com/api/topics/hot.json"
+    ]
+  },
+  "lookback_days": 1,
+  "lookback_hours": 24,
+  "thresholds": {
+    "_comment": "基数门槛:低于此互动量的视为个别/小众,忽略。任一来源命中其对应门槛即保留。",
+    "reddit": { "min_score": 40, "min_comments": 15 },
+    "hackernews": { "min_score": 25, "min_comments": 10 },
+    "github": { "min_reactions": 8, "min_comments": 5 },
+    "v2ex": { "min_score": 0, "min_comments": 8 },
+    "default": { "min_score": 30, "min_comments": 10 }
+  },
+  "max_items_per_source": 40,
+  "max_candidates": 80,
+  "minimum_opportunities": 5,
+  "minimum_region_counts": {
+    "domestic": 2,
+    "overseas": 2
+  },
+  "minimum_distinct_sources": 3,
+  "digest_top_n": 7
+}

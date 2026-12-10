@@ -24,9 +24,19 @@ interface Entry {
   triple: number;
   double: number;
   picks: string[];
+  pains?: number;
 }
 
 function parse(date: string, md: string): Entry {
+  // 早报格式(2026-12-10 起):首行「# 早报 ·」,痛点标题 `### 1. X · 总分 7/10`,产品 `- **X** · ⭐⭐ 22/35 · 来源`
+  if (/^# 早报 ·/m.test(md)) {
+    const longBlock = md.split(/^### 值得长期推进/m)[1]?.split(/^### /m)[0] ?? "";
+    const triple = (longBlock.match(/^- \*\*.+?\*\*\s*·\s*⭐⭐⭐\s/gm) ?? []).length;
+    const double = (longBlock.match(/^- \*\*.+?\*\*\s*·\s*⭐⭐\s/gm) ?? []).length;
+    const pains = Number(/^> 痛点 (\d+) 个/m.exec(md)?.[1] ?? 0);
+    const picks = [...md.matchAll(/^#{3,4}\s+\d+\.\s+(.+?)\s*·\s*总分/gm)].slice(0, 3).map((m) => m[1].trim());
+    return { date, triple, double, picks, pains };
+  }
   let triple = 0;
   let double = 0;
   const stat = md.match(/⭐⭐⭐\s*(\d+)\s*·\s*⭐⭐\s*(\d+)/);
@@ -45,7 +55,7 @@ function parse(date: string, md: string): Entry {
 }
 
 function row(e: Entry): string {
-  const stars = `⭐⭐⭐ ${e.triple} · ⭐⭐ ${e.double}`;
+  const stars = (e.pains !== undefined ? `痛点 ${e.pains} · ` : "") + `⭐⭐⭐ ${e.triple} · ⭐⭐ ${e.double}`;
   const hi = e.picks.length ? ` — ${e.picks.join("、")}` : "";
   return `- **[${e.date}](daily/${e.date}.md)** · ${stars}${hi}`;
 }
@@ -68,11 +78,11 @@ const list = entries.length
 
 const block = `${START}
 
-### 📅 每日简报 · Daily Briefings
+### 📅 每日早报 · Daily Briefings(抱怨雷达 + 产品机会)
 
 ${list}
 
-> 每天中午 12:30 自动更新 · Auto-updated daily at 12:30 · [全部简报 →](daily/)
+> 每天早上 08:00 自动更新 · Auto-updated daily at 08:00 (Asia/Shanghai) · [全部简报 →](daily/)
 
 ${END}`;
 
