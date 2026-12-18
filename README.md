@@ -222,7 +222,7 @@ archive by [the README index script](scripts/gen-readme-index.ts).
 
 ## Local preview and checks
 
-Use Bun from the repository root. To preview the committed archive as a local
+Use Node.js 22 (for `npm ci`) and Bun from the repository root. To preview the committed archive as a local
 static site, run:
 
 ```bash
@@ -237,8 +237,8 @@ the site. Links in a briefing may lead off-site when clicked.
 For development and fixture checks:
 
 ```bash
-bun install --frozen-lockfile
-bun run typecheck
+npm ci
+npm run typecheck
 bun test tests/data-pipeline.test.ts tests/report-rendering.test.ts
 bash -n daily-scan.sh scripts/test-daily-scan-reliability.sh
 ```
@@ -249,6 +249,26 @@ They exercise ingestion, filtering and report output without running the live
 pipeline. The full suite is `bun test tests/`. Process-lock tests may need normal
 `/bin/ps` access, and publication-retry tests write to disposable local Git
 repositories. Neither is needed to read or preview the archive.
+
+## Directory Structure
+
+```text
+Small-Yet-Smart-Programs/
+├── config/          # Owner scoring profile example (profile.example.json)
+├── daily/           # Committed dated bilingual briefings (.md and .html)
+├── deploy/          # Maintainer launchd / systemd templates
+├── docs/            # Automation guide (AUTOMATION.md)
+├── prompts/         # Coarse filter, OPC scoring, and pivot memo prompts
+├── radar/           # Multi-stage opportunity radar scripts and config
+├── scripts/         # Ingestion sources, SQLite store, digest & HTML site builders
+├── tests/           # Bun fixture tests for pipeline, rendering, and guards
+├── METHODOLOGY.md   # 7-dimension anti-hype scoring rubric
+├── daily-scan.sh    # Maintainer daily scan & publish runner
+├── package.json     # Scripts and dependencies (locked via package-lock.json)
+├── tsconfig.json    # TypeScript compiler configuration
+├── LICENSE          # All rights reserved notice
+└── SECURITY.md      # Security reporting instructions
+```
 
 ## Project map
 
