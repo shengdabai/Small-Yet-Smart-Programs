@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 const script = resolve(import.meta.dir, "../daily-scan.sh");
 const scratch: string[] = [];
-const gitBin = "/opt/homebrew/bin/git";
+const gitBin = process.env.SMART_PROGRAMS_GIT_BIN || Bun.which("git") || "/usr/bin/git";
 
 afterEach(() => {
   for (const path of scratch.splice(0)) rmSync(path, { recursive: true, force: true });
